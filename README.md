@@ -1,68 +1,67 @@
-# Rubik's Cube Solver — make.fun bounty rubiks-cube-solver-01-run-20261206
+# Rubik's Cube Solver — v2
 
 [![Bounty](https://make.fun/badge/rubiks-cube-solver-01-run-20261206.svg)](https://make.fun/bounty/rubiks-cube-solver-01-run-20261206)
 [![Rank](https://make.fun/badge/rubiks-cube-solver-01-run-20261206/TUHIN729/rubiks-cube-solver-01/rank.svg)](https://make.fun/bounty/rubiks-cube-solver-01-run-20261206)
 [![Reward](https://make.fun/badge/rubiks-cube-solver-01-run-20261206/TUHIN729/rubiks-cube-solver-01/reward.svg)](https://make.fun/bounty/rubiks-cube-solver-01-run-20261206)
 
-An offline program that solves Rubik's Cube scrambles as shortly as it can.
-One run answers all 10 instances of a set: it reads `/input/<id>/cube.txt`
-(a 54-letter facelet string, Kociemba order U,R,F,D,L,B) and writes
-`/output/<id>/solution.txt` (moves separated by whitespace, half-turn metric).
-No network, no dependencies, no clock — the search is budgeted purely by
-node count, so two executions write byte-identical output.
+An offline Rubik's Cube solver for the make.fun bounty
+**rubiks-cube-solver-01-run-20261206**. One program answers all 10 cubes of a
+set in a single run: it reads `/input/<id>/cube.txt` (54-letter facelet
+string, Kociemba order U,R,F,D,L,B) and writes `/output/<id>/solution.txt`
+(space-separated moves, half-turn metric). No network, no clock, no
+randomness — the search is budgeted by node count only, so two runs write
+byte-identical output.
 
 ## How it works
 
-A from-scratch Kociemba-style two-phase solver (IDA* search, written for this
-bounty — no solver library is used):
+A from-scratch Kociemba-style two-phase solver with IDA*, written by hand
+(no solver library, no copied code):
 
-- **Cubie model** — corner permutation/orientation and edge
-  permutation/orientation, using the kit's 18 face-turn move definitions.
-- **Phase 1** reaches the G1 subgroup (all pieces oriented, UD-slice edges in
-  the slice) via IDA* over three coordinates — corner orientation (2,187),
-  edge orientation (2,048), slice position (11,880) — with pruning tables
-  built at runtime by BFS, including combined tables (orientation × slice
-  combination) that make the lower bound much stronger.
-- **Phase 2** solves inside G1 (U/D quarter turns plus R/L/F/B half turns)
-  via IDA* over corner permutation (40,320), edge permutation (40,320) and
-  slice permutation (24), again with runtime BFS pruning tables, including
-  combined (permutation × slice permutation) tables.
-- **Three axes** — the same search is run with the cube rotated so each of
-  the three opposite-face pairs (UD, FB, RL) plays the role of the UD axis,
-  and the shortest of the three solutions wins.
-- For each cube, phase-1 solutions are enumerated in increasing depth, each
-  scored by its phase-2 lower bound, and phase 2 is run on the most promising
-  ones first, keeping the shortest complete solution within the node budget.
-  A cube is never left unsolved: if no short solution is found, a deep
-  fallback run still produces a complete solution.
+- **Coordinates.** Phase 1: corner twist (3^7), edge flip (2^11) and the
+  UD-slice (C(12,4)). Phase 2: corner permutation (8!), UD-edge permutation
+  (8!) and slice permutation (4!). All move tables are derived at start-up
+  from the six cubejs face turns.
+- **Combined pruning tables.** Instead of single-coordinate tables, the
+  solver BFS-generates (twist × slice), (flip × slice),
+  (corner-perm × slice-perm) and (edge-perm × slice-perm) tables, so the
+  heuristic is the exact distance in each two-coordinate projection.
+- **Many phase-1 solutions.** For each cube it finds the minimal phase-1
+  depth, then enumerates thousands of phase-1 solutions at that depth and
+  up to four deeper — spread across first moves so the set of resulting G1
+  cubes is diverse — and runs the (optimal, IDA*) phase-2 search on each,
+  keeping the shortest verified total.
+- **Verification.** Every candidate that would improve the best is replayed
+  on the cube before it is accepted, so a search slip can never store a
+  non-solution.
 
-## How to run locally
+## How to run
 
 ```sh
-mkdir -p out
-MAKEFUN_INPUT_DIR=<kit>/practice/input MAKEFUN_OUTPUT_DIR=out node main.ts
+node main.ts
+# or, on a local set:
+MAKEFUN_INPUT_DIR=practice/input MAKEFUN_OUTPUT_DIR=out node main.ts
 ```
 
-`main.ts` is plain JavaScript in a `.ts` file (erasable TypeScript only), so
-it runs as-is on Node 22. `MAKEFUN_INPUT_DIR` / `MAKEFUN_OUTPUT_DIR`
-override the `/input` / `/output` defaults.
+Node 22, no dependencies, no install step. The whole entry is one file,
+`main.ts` (~24 KB).
 
-## Measured practice results
+## Measured results (practice set, kit grade-local, `--driver process`)
 
-Graded locally with the kit CLI
-(`node cli/makefun.mjs grade-local --kit . --bot <entry> --driver process`):
+| instance | moves | points |
+|----------|-------|--------|
+| i001 | 21 | 664.399 |
+| i002 | 20 | 592.000 |
+| i003 | 20 | 650.000 |
+| i004 | 21 | 555.556 |
+| i005 | 19 | 767.313 |
+| i006 | 20 | 592.000 |
+| i007 | 20 | 712.000 |
+| i008 | 19 | 698.615 |
+| i009 | 19 | 698.615 |
+| i010 | 20 | 650.000 |
 
-- **Score: 604,625** (all 10 instances answered, passed)
-- Solution lengths: i001 21, i002 22, i003 22, i004 21, i005 20, i006 22,
-  i007 21, i008 20, i009 22, i010 21 — **average 21.2 moves**
-- Per-instance points: 664.4, 524.0, 571.9, 555.6, 712.0, 524.0, 664.4,
-  650.0, 571.9, 608.2 (mean 604.6 of 1,000)
-- Wall time: **17.6 s and 17.9 s** for the two executions (30% of the 60 s
-  budget); the L1 regrade reproduced the outputs byte for byte
-  (deterministic).
-- Extra test: 40 additional random scrambles (16–18 moves, same draw rules),
-  **40/40 solved, average 20.93 moves, worst 23**, mean 624.4 points.
-
-## Files
-
-- `main.ts` — the whole solver (29,403 bytes; the only file in this entry).
+- **Score: 658,050** (average 19.9 moves; v1 scored 604,625 at 21.2 moves).
+- **Wall: 12.7 s / 12.9 s** for the two grade-local executions (60 s budget).
+- **Determinism:** the L1 regrade reproduced the output byte for byte.
+- **Extra scrambles:** 40/40 random 16–18-move scrambles solved, average
+  19.25 moves, worst 21, mean 682.9 points per cube.
